@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Text Obfuscator & Deobfuscator</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 720px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      line-height: 1.5;
+      color: #1f2937;
+    }
+    label {
+      display: block;
+      font-weight: 600;
+      margin-top: 1rem;
+      margin-bottom: 0.35rem;
+    }
+    textarea {
+      width: 100%;
+      box-sizing: border-box;
+      min-height: 110px;
+      padding: 0.65rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.9rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+      margin-top: 0.85rem;
+    }
+    button {
+      padding: 0.5rem 1rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      border: 1px solid #2563eb;
+      background: #2563eb;
+      color: #fff;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: #fff;
+      color: #2563eb;
+    }
+    button:hover {
+      opacity: 0.92;
+    }
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      margin: 0;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .status {
+      margin-top: 0.6rem;
+      font-size: 0.85rem;
+      color: #475569;
+    }
+    .error {
+      color: #b91c1c;
+    }
+  </style>
+</head>
+<body>
+  <h1>Chunky</h1>
+  <h2>(Text Obfuscator &amp; Deobfuscator for data poisoning text)</h2>
+
+  <label for="inputText">Input</label>
+  <textarea id="inputText" placeholder="Enter plain text to obfuscate, or obfuscated text / JSON chunk array to deobfuscate..."></textarea>
+
+  <div class="controls">
+    <button id="obfuscateBtn" type="button">Obfuscate</button>
+    <button id="deobfuscateBtn" type="button" class="secondary">Deobfuscate</button>
+    <label class="checkbox-label">
+      <input id="chunkToggle" type="checkbox" checked />
+      Split into 250-character chunks
+    </label>
+  </div>
+
+  <div id="statusMsg" class="status" aria-live="polite"></div>
+
+  <label for="outputText">Output</label>
+  <textarea id="outputText" readonly placeholder="Result appears here..."></textarea>
+
+  <label for="chunksView">Chunks (JSON array)</label>
+  <textarea id="chunksView" readonly placeholder="[]"></textarea>
+
+  <script>
+    const SUFFIX = "67eruierhu69rehiohrthnrrio32gweuih64";
+    let chunks = [];
+
+    function reverseStr(str) {
+      return str.split("").reverse().join("");
+    }
+
+    function toBase64(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = "";
+      for (const b of bytes) bin += String.fromCharCode(b);
+      return btoa(bin);
+    }
+
+    function fromBase64(b64) {
+      const bin = atob(b64);
+      const bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+      return new TextDecoder().decode(bytes);
+    }
+
+    function toChunks(str, size = 250) {
+      if (size <= 0) throw new RangeError("Chunk size must be greater than 0.");
+      const parts = [];
+      for (let i = 0; i < str.length; i += size) {
+        parts.push(str.slice(i, i + size));
+      }
+      return parts;
+    }
+
+    function fromChunks(chunkArray) {
+      if (!Array.isArray(chunkArray)) {
+        throw new TypeError("Expected chunks to be an array.");
+      }
+      return chunkArray.join("");
+    }
+
+    function nmobfs(str, { chunk = false, targetChunks = null } = {}) {
+      const stage1 = toBase64(str);
+      const stage2 = toBase64(stage1);
+      const stage3 = toBase64(stage2);
+      const stage4 = toBase64(stage3) + SUFFIX;
+      const finalStage = reverseStr(stage4);
+
+      if (chunk) {
+        const parts = toChunks(finalStage, 250);
+        if (Array.isArray(targetChunks)) {
+          targetChunks.length = 0;
+          targetChunks.push(...parts);
+        }
+        return parts;
+      }
+
+      return finalStage;
+    }
+
+    function nmdeobfs(str = "", { chunkArray = null } = {}) {
+      const source = Array.isArray(chunkArray) && chunkArray.length > 0
+        ? fromChunks(chunkArray)
+        : str;
+
+      const reversed = reverseStr(source);
+      const withoutSuffix = reversed.replace(SUFFIX, "");
+      const stage3 = fromBase64(withoutSuffix);
+      const stage2 = fromBase64(stage3);
+      const stage1 = fromBase64(stage2);
+      return fromBase64(stage1);
+    }
+
+    const inputEl = document.getElementById("inputText");
+    const outputEl = document.getElementById("outputText");
+    const chunksEl = document.getElementById("chunksView");
+    const chunkToggleEl = document.getElementById("chunkToggle");
+    const statusEl = document.getElementById("statusMsg");
+
+    function setStatus(msg, isError = false) {
+      statusEl.textContent = msg;
+      statusEl.className = isError ? "status error" : "status";
+    }
+
+    document.getElementById("obfuscateBtn").addEventListener("click", () => {
+      try {
+        const text = inputEl.value;
+        const useChunks = chunkToggleEl.checked;
+        const result = nmobfs(text, { chunk: useChunks, targetChunks: chunks });
+
+        if (useChunks) {
+          outputEl.value = result.join("\n\n--- CHUNK ---\n\n");
+          chunksEl.value = JSON.stringify(chunks, null, 2);
+          setStatus(`Obfuscated into ${chunks.length} chunk(s) of up to 250 characters.`);
+        } else {
+          chunks = [];
+          outputEl.value = result;
+          chunksEl.value = "[]";
+          setStatus(`Obfuscated (${result.length} characters).`);
+        }
+      } catch (err) {
+        setStatus(`Error: ${err.message}`, true);
+      }
+    });
+
+    document.getElementById("deobfuscateBtn").addEventListener("click", () => {
+      try {
+        const raw = inputEl.value.trim();
+        let parsedArray = null;
+
+        if (raw.startsWith("[")) {
+          const parsed = JSON.parse(raw);
+          if (!Array.isArray(parsed)) {
+            throw new Error("JSON input must be an array of string chunks.");
+          }
+          parsedArray = parsed;
+        } else if (chunks.length > 0 && !raw) {
+          parsedArray = chunks;
+        }
+
+        const decoded = parsedArray
+          ? nmdeobfs("", { chunkArray: parsedArray })
+          : nmdeobfs(raw);
+
+        outputEl.value = decoded;
+        setStatus(
+          parsedArray
+            ? `Deobfuscated from ${parsedArray.length} chunk(s).`
+            : "Deobfuscated single string."
+        );
+      } catch (err) {
+        setStatus(`Error: ${err.message}`, true);
+      }
+    });
+  </script>
+</body>
+</html>
